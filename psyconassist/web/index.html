@@ -112,7 +112,17 @@
                 </div>
               </header>
               <div id="va-chart" class="chart"></div>
-              <p class="panel-note">点击曲线可跳转至对应时刻；红色底色为相对本场基线检出的异常窗。</p>
+              <div id="emo-ribbon" class="emo-ribbon hidden">
+                <div class="ribbon-head">
+                  <span class="ribbon-title">逐秒表情带</span>
+                  <div id="ribbon-legend" class="ribbon-legend"></div>
+                </div>
+                <div class="ribbon-track">
+                  <canvas id="ribbon-canvas"></canvas>
+                  <div id="ribbon-playhead" class="ribbon-playhead"></div>
+                </div>
+              </div>
+              <p class="panel-note">点击曲线可跳转至对应时刻；浅色虚线带为本场基线 ±1σ，红色底色为异常窗。</p>
             </section>
           </div>
 

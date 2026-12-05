@@ -275,6 +275,7 @@ async function loadTimeline() {
   safe(renderEvents, d);
   safe(renderTranscript, d);
   safe(renderVAChart, d);
+  safe(renderEmoRibbon, d);
   safe(renderSignals, d);
   safe(renderClaims, d);
 }
@@ -348,10 +349,16 @@ function renderSignals(d) {
         ],
         series: [
           { name: "基频 F0 (Hz)", type: "line", data: client.map((s) => [s.t0, s.f0_med ?? null]),
-            connectNulls: true, symbol: "none", lineStyle: { color: "#3a5f7a", width: 1.6 } },
+            connectNulls: true, symbol: "none", smooth: true,
+            lineStyle: { color: "#3a5f7a", width: 1.8 },
+            areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: "rgba(58,95,122,0.20)" }, { offset: 1, color: "rgba(58,95,122,0.01)" }]) } },
           { name: "相对响度 (dB)", type: "line", yAxisIndex: 1,
             data: client.map((s) => [s.t0, s.loudness_rel ?? null]),
-            connectNulls: true, symbol: "none", lineStyle: { color: "#9a6b24", width: 1.4 } },
+            connectNulls: true, symbol: "none", smooth: true,
+            lineStyle: { color: "#c98a2e", width: 1.4 },
+            areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: "rgba(201,138,46,0.14)" }, { offset: 1, color: "rgba(201,138,46,0.01)" }]) } },
         ],
       }, true);
     }
@@ -378,7 +385,10 @@ function renderSignals(d) {
           axisLabel: { color: axisColor }, splitLine: { lineStyle: { color: split } } },
         series: [
           { name: "极性", type: "line", data: feat.map((s) => [s.t0, s.polarity ?? null]),
-            connectNulls: true, symbol: "none", step: "end", lineStyle: { color: "#2f615c", width: 1.6 } },
+            connectNulls: true, symbol: "none", smooth: true,
+            lineStyle: { color: "#2f615c", width: 1.8 },
+            areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: "rgba(47,97,92,0.18)" }, { offset: 1, color: "rgba(47,97,92,0.01)" }]) } },
           { name: "风险词命中", type: "scatter",
             data: feat.filter((s) => (s.risk_hits || []).length).map((s) => [s.t0, s.polarity ?? 0]),
             symbolSize: 9, itemStyle: { color: "#a33b3b" } },
@@ -479,6 +489,8 @@ function updateHud(t) {
   const ph = $("#mini-playhead");
   const dur = state.sessionDetail?.media?.duration || 0;
   if (ph && dur) ph.style.left = ((t / dur) * 100) + "%";
+  const rp = $("#ribbon-playhead");
+  if (rp && state.ribbonDur) rp.style.left = ((t / state.ribbonDur) * 100) + "%";
 
   const cap = $("#video-caption");
   if (cap) {
@@ -509,26 +521,41 @@ function renderVAChart(d) {
       areas.push([{ xAxis: c.t0, itemStyle: { color: "rgba(163,59,59,0.12)" } }, { xAxis: c.t1 }]);
     }
   }
+  const base = d.baseline || {};
   const axisColor = "#6a7885";
+  const baselineArea = [];
+  if (base.available && base.v_mean != null && base.v_sd != null) {
+    baselineArea.push([
+      { yAxis: base.v_mean - base.v_sd, xAxis: 0,
+        itemStyle: { color: "rgba(47,97,92,0.05)", borderColor: "rgba(47,97,92,0.28)", borderWidth: 0.5, borderType: "dashed" } },
+      { yAxis: base.v_mean + base.v_sd },
+    ]);
+  }
   vaChart.setOption({
     backgroundColor: "transparent",
-    grid: { left: 44, right: 16, top: 24, bottom: 28 },
+    grid: { left: 44, right: 18, top: 26, bottom: 28 },
+    animationDuration: 600,
     tooltip: {
       trigger: "axis",
+      backgroundColor: "rgba(21,32,43,.92)",
+      borderWidth: 0,
+      textStyle: { color: "#eef2f4", fontSize: 12 },
       formatter: (params) => {
         const p = params[0];
         const item = t.find((x) => Math.abs(x.t1 - p.axisValue) < 1e-6);
-        let s = `${fmtTime(p.axisValue)}<br/>`;
+        let s = `<b>${fmtTime(p.axisValue)}</b><br/>`;
         params.forEach((pp) => {
           const yv = Array.isArray(pp.value) ? pp.value[1] : pp.value;
           if (yv != null) s += `${pp.marker} ${pp.seriesName}: ${Number(yv).toFixed(3)}<br/>`;
         });
-        if (item?.is_anomaly) s += `<b style="color:#a33b3b">${TYPE_ZH[item.anomaly_type] || item.anomaly_type}</b>`;
+        if (item?.expr) s += `<span style="color:#9fb3c4">表情 ${item.expr}${item.expr_p != null ? " " + item.expr_p.toFixed(2) : ""}</span><br/>`;
+        if (item?.is_anomaly) s += `<b style="color:#ff8f84">⚠ ${TYPE_ZH[item.anomaly_type] || item.anomaly_type}</b>`;
         return s;
       },
     },
     xAxis: {
       type: "value", min: 0, max: d.media?.duration || undefined,
+      axisLine: { lineStyle: { color: "#d3dde6" } },
       axisLabel: { formatter: (v) => fmtTime(v), color: axisColor },
       splitLine: { lineStyle: { color: "#e4ebf0" } },
     },
@@ -539,13 +566,23 @@ function renderVAChart(d) {
     },
     series: [
       {
-        name: "效价", type: "line", data: v, step: "end", symbol: "none",
-        lineStyle: { color: "#2f615c", width: 1.8 },
-        markArea: { silent: true, data: areas },
+        name: "效价", type: "line", data: v, smooth: true, symbol: "none",
+        lineStyle: { color: "#2f615c", width: 2.2 },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: "rgba(47,97,92,0.22)" },
+            { offset: 1, color: "rgba(47,97,92,0.01)" }]),
+        },
+        markArea: { silent: true, data: [...baselineArea, ...areas] },
       },
       {
-        name: "唤醒", type: "line", data: a, step: "end", symbol: "none",
-        lineStyle: { color: "#9a6b24", width: 1.4, opacity: 0.9 },
+        name: "唤醒", type: "line", data: a, smooth: true, symbol: "none",
+        lineStyle: { color: "#c98a2e", width: 1.6, opacity: 0.95 },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: "rgba(201,138,46,0.15)" },
+            { offset: 1, color: "rgba(201,138,46,0.01)" }]),
+        },
       },
     ],
   }, true);
@@ -1533,5 +1570,65 @@ function renderBriefing(d) {
     const sev = c.by_severity || {};
     meta.textContent = "事件 " + (c.events || 0) + " · 高 " + (sev.high || 0) +
       " · 回看 " + moments.length + (b.llm_ok === false ? " · 概览由规则生成" : "");
+  }
+}
+
+
+/* ---------------- 逐秒表情带 ---------------- */
+const EMO_COLORS = {
+  Neutral: "#9aa7b0", Happiness: "#e0a33c", Sadness: "#4a90c4", Surprise: "#37c2b8",
+  Fear: "#8e6fc4", Disgust: "#5a9e63", Anger: "#d64545", Contempt: "#8a6d5a",
+};
+const EMO_ZH = {
+  Neutral: "中性", Happiness: "高兴", Sadness: "悲伤", Surprise: "惊讶",
+  Fear: "恐惧", Disgust: "厌恶", Anger: "愤怒", Contempt: "轻蔑",
+};
+
+function renderEmoRibbon(d) {
+  const wrap = $("#emo-ribbon");
+  if (!wrap) return;
+  const track = d.track || [];
+  const dur = d.media?.duration || 0;
+  if (!track.length || !dur) {
+    wrap.classList.add("hidden");
+    state.ribbonDur = null;
+    return;
+  }
+  wrap.classList.remove("hidden");
+  state.ribbonDur = dur;
+  const canvas = $("#ribbon-canvas");
+  const legendEl = $("#ribbon-legend");
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(200, wrap.clientWidth || 800);
+  const h = 26;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = w + "px";
+  canvas.style.height = h + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const n = track.length;
+  const bw = w / n;
+  const seen = new Set();
+  for (let i = 0; i < n; i++) {
+    const e = track[i].expr || "Neutral";
+    seen.add(e);
+    ctx.fillStyle = EMO_COLORS[e] || EMO_COLORS.Neutral;
+    ctx.fillRect(i * bw, 0, Math.max(1, bw + 0.5), h);
+  }
+  if (legendEl) {
+    legendEl.innerHTML = [...seen].map((e) =>
+      '<span class="rl-item"><i style="background:' + (EMO_COLORS[e] || "#9aa7b0") + '"></i>' + (EMO_ZH[e] || e) + "</span>"
+    ).join("");
+  }
+  const trackEl = wrap.querySelector(".ribbon-track");
+  if (trackEl && !trackEl._bound) {
+    trackEl._bound = true;
+    trackEl.addEventListener("click", (ev) => {
+      const r = trackEl.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+      seekTo(ratio * dur);
+    });
   }
 }
