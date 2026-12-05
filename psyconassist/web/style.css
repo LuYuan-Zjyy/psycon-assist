@@ -1235,3 +1235,5 @@ body { font-variant-numeric: tabular-nums; }
 /* ---- 画像 ---- */
 .metric-value { font-size: 24px; font-weight: 700; }
 .gate-banner { border-radius: 12px; }
+
+.brand-zh { font-style: normal; font-family: var(--serif); font-weight: 700; letter-spacing: 2px; font-size: 15px; color: #7fe0cd; margin-left: 4px; }
